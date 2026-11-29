@@ -10,7 +10,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
     <!-- Tone.js for Audio -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/1.4.8/Tone.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     
     <style>
         body { margin: 0; padding: 0; background-color: #000; overflow: hidden; }
@@ -313,8 +313,16 @@
         });
 
         function initAudio() {
-            repSound = new Tone.Synth().toDestination();
-            Tone.start();
+            try {
+                if (typeof Tone !== 'undefined') {
+                    repSound = new Tone.Synth().toDestination();
+                    Tone.start();
+                } else {
+                    console.warn("Audio library not loaded. Sound disabled.");
+                }
+            } catch (err) {
+                console.warn("Could not initialize audio:", err);
+            }
         }
 
         async function setupCamera() {
