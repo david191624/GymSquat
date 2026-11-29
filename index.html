@@ -223,35 +223,56 @@
 
         recordBtn.addEventListener('click', () => {
             if (!isRecording) {
-                const stream = canvas.captureStream(30); 
-                mediaRecorder = new MediaRecorder(stream);
+                // Safety check: Does this browser even support screen recording?
+                if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+                    alert("Video recording is not supported on this browser (Try using Chrome).");
+                    return;
+                }
                 
-                mediaRecorder.ondataavailable = (e) => {
-                    if (e.data.size > 0) recordedChunks.push(e.data);
-                };
-                
-                mediaRecorder.onstop = () => {
-                    const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'video/webm' });
-                    recordedChunks = [];
-                    const videoUrl = URL.createObjectURL(blob);
+                try {
+                    const stream = canvas.captureStream(30); 
                     
-                    const link = document.createElement('a');
-                    link.href = videoUrl;
-                    link.download = `${currentExercise.toLowerCase()}_video_${Date.now()}.webm`;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                    URL.revokeObjectURL(videoUrl);
-                };
-                
-                mediaRecorder.start();
-                isRecording = true;
-                
-                recordBtn.classList.replace('bg-red-900/80', 'bg-red-600');
-                recordBtn.classList.replace('hover:bg-red-700', 'hover:bg-red-500');
-                recordBtn.classList.replace('text-gray-300', 'text-white');
-                recordBtn.classList.add('animate-pulse');
-                recordBtn.innerHTML = '⏹ STOP RECORDING';
+                    // Fallback to find a video format your specific phone actually supports (like mp4 for iPhones)
+                    let mimeType = '';
+                    const types = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
+                    for (let t of types) {
+                        if (MediaRecorder.isTypeSupported(t)) {
+                            mimeType = t;
+                            break;
+                        }
+                    }
+                    
+                    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+                    
+                    mediaRecorder.ondataavailable = (e) => {
+                        if (e.data.size > 0) recordedChunks.push(e.data);
+                    };
+                    
+                    mediaRecorder.onstop = () => {
+                        const blob = new Blob(recordedChunks, { type: mimeType || 'video/mp4' });
+                        recordedChunks = [];
+                        const videoUrl = URL.createObjectURL(blob);
+                        
+                        const link = document.createElement('a');
+                        link.href = videoUrl;
+                        link.download = `${currentExercise.toLowerCase()}_video_${Date.now()}.${mimeType.includes('webm') ? 'webm' : 'mp4'}`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                        URL.revokeObjectURL(videoUrl);
+                    };
+                    
+                    mediaRecorder.start();
+                    isRecording = true;
+                    
+                    recordBtn.classList.replace('bg-red-900/80', 'bg-red-600');
+                    recordBtn.classList.replace('hover:bg-red-700', 'hover:bg-red-500');
+                    recordBtn.classList.replace('text-gray-300', 'text-white');
+                    recordBtn.classList.add('animate-pulse');
+                    recordBtn.innerHTML = '⏹ STOP RECORDING';
+                } catch (err) {
+                    alert("Recording failed to start: " + err.message);
+                }
             } else {
                 mediaRecorder.stop();
                 isRecording = false;
