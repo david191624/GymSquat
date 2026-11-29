@@ -102,12 +102,19 @@
             </button>
         </div>
 
-        <!-- Video Record Toggle -->
+<comment-tag id="1" text="Adds a 'Flip Camera' button beneath the record toggle." type="suggestion">        <!-- Video Record Toggle -->
         <div class="glass-panel p-2 rounded-xl shadow-lg pointer-events-auto">
             <button id="btn-record" class="w-full py-1.5 bg-red-900/80 hover:bg-red-700 text-gray-300 rounded text-[9px] font-bold transition-colors uppercase tracking-wider flex items-center justify-center gap-1">
                 🔴 RECORD: OFF
             </button>
         </div>
+
+        <!-- Flip Camera Toggle -->
+        <div class="glass-panel p-2 rounded-xl shadow-lg pointer-events-auto">
+            <button id="btn-flipcam" class="w-full py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-[9px] font-bold transition-colors uppercase tracking-wider flex items-center justify-center gap-1">
+                🔄 FLIP CAMERA
+            </button>
+        </div></comment-tag>
 
         <!-- Current State -->
         <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
@@ -169,9 +176,10 @@
         let detector;
         let isRunning = false;
         let currentExercise = 'SQUAT'; 
-        let targetHoldTime = 2.0;
+<comment-tag id="2" text="Adds a variable to track which camera is active." type="suggestion">        let targetHoldTime = 2.0;
         let autoSaveEnabled = false;
         let repSound;
+        let currentFacingMode = 'user';</comment-tag>
 
         // Exercise thresholds
         const THRESHOLDS = {
@@ -285,7 +293,31 @@
             }
         });
 
-        // Exercise Toggle Logic
+<comment-tag id="3" text="Adds logic to seamlessly restart the camera feed with the other lens." type="suggestion">            }
+        });
+
+        // Camera Flip Setup
+        const flipBtn = document.getElementById('btn-flipcam');
+        flipBtn.addEventListener('click', async () => {
+            if (!isRunning) return; 
+            
+            flipBtn.disabled = true;
+            flipBtn.innerHTML = '🔄 SWAPPING...';
+            
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            
+            try {
+                await setupCamera();
+            } catch (err) {
+                console.error("Failed to flip camera:", err);
+                currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user'; 
+            }
+            
+            flipBtn.innerHTML = '🔄 FLIP CAMERA';
+            flipBtn.disabled = false;
+        });
+
+        // Exercise Toggle Logic</comment-tag>
         const exBtns = {
             'SQUAT': document.getElementById('btn-squat'),
             'FACEPULL': document.getElementById('btn-facepull'),
@@ -325,15 +357,25 @@
             }
         }
 
-        async function setupCamera() {
+<comment-tag id="4" text="Updates setupCamera to switch dynamically and apply mirroring only for the selfie cam." type="suggestion">        async function setupCamera() {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 throw new Error("Camera API is blocked by this website (Iframe Security).");
             }
             
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(track => track.stop());
+            }
+            
             const stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" }
+                video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: currentFacingMode }
             });
             video.srcObject = stream;
+            
+            if (currentFacingMode === 'user') {
+                canvas.style.transform = 'scaleX(-1)';
+            } else {
+                canvas.style.transform = 'scaleX(1)';
+            }
             
             return new Promise((resolve) => {
                 video.onloadedmetadata = () => {
@@ -342,7 +384,7 @@
                     resolve(video);
                 };
             });
-        }
+        }</comment-tag>
 
         async function initPoseDetection() {
             await tf.setBackend('webgl');
@@ -428,8 +470,11 @@
             const snapCtx = snapCanvas.getContext('2d');
             
             // Mirror drawing for snapshot so it matches what user sees
-            snapCtx.translate(snapCanvas.width, 0);
-            snapCtx.scale(-1, 1);
+            if (currentFacingMode === 'user') {
+                snapCtx.translate(snapCanvas.width, 0);
+                snapCtx.scale(-1, 1);
+            }
+            
             snapCtx.drawImage(canvas, 0, 0);
             
             // Reset transform to draw text normally
