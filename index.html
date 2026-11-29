@@ -4,625 +4,602 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>AI Gym Tracker</title>
-    <!-- Tailwind CSS for styling -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- TensorFlow.js and MoveNet -->
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
-    <!-- Tone.js for Audio -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     
+    <!-- PWA Web App Metadata -->
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="AI Gym">
+    <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22AI%20Gym%20Tracker%22%2C%22short_name%22%3A%22AI%20Gym%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230f172a%22%2C%22theme_color%22%3A%22%230f172a%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22https%3A%2F%2Fplacehold.co%2F192x192%2F3b82f6%2Fffffff.png%3Ftext%3DAI%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fpng%22%7D%5D%7D">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- TensorFlow.js & MoveNet Pose Detection -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+    
+    <!-- Tone.js for Audio (Fixed Version) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
     <style>
-        body { margin: 0; padding: 0; background-color: #000; overflow: hidden; }
-        #video {
-            position: absolute;
-            opacity: 0;
-            width: 1px;
-            height: 1px;
-            pointer-events: none;
-        }
-        canvas {
-            display: block;
-            width: 100%;
-            height: 100%;
-            object-fit: contain;
-            transform: scaleX(-1); /* Mirrors the camera naturally */
-        }
-        .glass-panel {
-            background: rgba(30, 41, 59, 0.7);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .metric-value {
-            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
-        }
-        /* Hide scrollbar for layout */
-        .no-scrollbar::-webkit-scrollbar { display: none; }
-        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        body { background-color: #0f172a; margin: 0; overflow: hidden; font-family: 'Inter', sans-serif; touch-action: none; }
+        .glass-panel { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .metric-value { text-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+        input[type=range] { accent-color: #3b82f6; }
+        /* Smooth transition for canvas mirroring */
+        #output-canvas { transition: transform 0.3s ease; }
+        .mirrored { transform: scaleX(-1); }
+        
+        /* Custom scrollbar for UI container */
+        #ui-container::-webkit-scrollbar { width: 4px; }
+        #ui-container::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
     </style>
 </head>
-<body class="h-screen w-screen relative font-sans text-white">
+<body class="text-white w-screen h-screen relative">
 
-    <!-- Raw Camera Feed (Hidden) -->
-    <video id="video" playsinline autoplay></video>
+    <!-- Hidden Raw Video Element -->
+    <video id="video" class="hidden" playsinline></video>
+
+    <!-- AI Drawing Canvas -->
+    <canvas id="output-canvas" class="absolute inset-0 w-full h-full object-contain z-0"></canvas>
+
+    <!-- Flash Screen Effect for Screenshots -->
+    <div id="flash" class="absolute inset-0 bg-white opacity-0 pointer-events-none z-40 transition-opacity duration-100 hidden"></div>
     
-    <!-- AI Tracking Canvas (Visible) -->
-    <canvas id="output-canvas"></canvas>
+    <!-- Thumbnail Preview -->
+    <img id="thumbnail" class="absolute bottom-6 left-6 w-24 border-2 border-white rounded shadow-2xl z-50 hidden cursor-pointer" alt="Snapshot" />
 
-    <!-- Start Overlay -->
-    <div id="start-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-gray-900/90 z-50 p-6">
-        <h1 class="text-3xl font-black mb-2 text-center text-blue-400">AI GYM TRACKER</h1>
-        <p id="setup-message" class="text-gray-400 mb-8 text-center max-w-sm">Position your device so your full body is visible. Allow camera permissions to begin.</p>
-        <button id="start-btn" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 px-12 rounded-full text-xl shadow-[0_0_20px_rgba(37,99,235,0.5)] transition-all transform hover:scale-105">
-            Start Camera
+    <!-- Start Screen Overlay -->
+    <div id="start-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-900 px-6 text-center">
+        <h1 class="text-4xl font-black text-blue-400 mb-2">AI GYM TRACKER</h1>
+        <p class="text-slate-400 mb-8 max-w-sm">Real-time form tracking, reps, and hold times using your device's camera.</p>
+        
+        <button id="btn-start" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 px-10 rounded-full shadow-[0_0_20px_rgba(37,99,235,0.5)] text-xl transition-all active:scale-95">
+            START CAMERA
         </button>
+        
+        <div id="loading-text" class="text-blue-400 font-bold mt-6 hidden flex-col items-center animate-pulse">
+            <svg class="animate-spin h-8 w-8 mb-2" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span>LOADING AI MODEL...</span>
+        </div>
+        
+        <div id="error-text" class="text-red-400 text-sm mt-6 font-medium max-w-sm hidden"></div>
     </div>
 
-    <!-- Screen Flash Element for Snapshot -->
-    <div id="flash-effect" class="absolute inset-0 bg-white opacity-0 pointer-events-none z-50 transition-opacity duration-150 hidden"></div>
-
-    <!-- Recent Snapshot Thumbnail Fallback (Bottom Left) -->
-    <a id="snapshot-link" class="absolute bottom-6 left-6 z-40 hidden group" download="form_snapshot.png">
-        <div class="relative rounded-lg overflow-hidden border-2 border-emerald-500 shadow-lg shadow-emerald-500/50 transform transition-transform active:scale-95">
-            <img id="snapshot-thumb" class="h-24 w-auto object-cover bg-black" alt="Form Snapshot" />
-            <div class="absolute inset-0 bg-black/40 flex items-center justify-center">
-                <span class="text-white text-[10px] font-bold uppercase tracking-wider bg-black/60 px-2 py-1 rounded">Tap to Save</span>
-            </div>
-        </div>
-    </a>
-
-    <!-- Right Side: Unified Controls & Data HUD -->
-    <div class="absolute top-2 right-2 bottom-2 z-10 flex flex-col gap-2 w-36 sm:w-44 pointer-events-none overflow-y-auto no-scrollbar pb-2">
+    <!-- UI Overlay (Right Side) -->
+    <div id="ui-container" class="absolute inset-y-0 right-0 w-[160px] p-3 flex flex-col gap-3 overflow-y-auto z-10 hidden pb-10">
         
-        <!-- Exercise Type Selector (2x2 Grid) -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
-            <div class="text-[9px] font-bold text-gray-400 mb-1.5 tracking-wider uppercase text-center">Exercise</div>
-            <div class="grid grid-cols-2 gap-1">
-                <button id="btn-squat" class="ex-btn py-1.5 bg-blue-600 text-white rounded text-[9px] font-bold transition-colors">Squat</button>
-                <button id="btn-facepull" class="ex-btn py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-[9px] font-bold transition-colors">Face Pull</button>
-                <button id="btn-hinge" class="ex-btn py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-[9px] font-bold transition-colors">Hinge</button>
-                <button id="btn-latpull" class="ex-btn py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-[9px] font-bold transition-colors">Lat Pull</button>
-            </div>
-        </div>
-
-        <!-- Target Hold Time Settings -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
-            <div class="flex justify-between items-center mb-1.5">
-                <div class="text-[9px] font-bold text-gray-400 tracking-wider uppercase">Hold Target</div>
-                <span id="hold-display" class="text-blue-400 font-bold text-[10px]">2.0s</span>
-            </div>
-            <input type="range" id="hold-slider" min="0" max="5" step="0.5" value="2" class="w-full">
-        </div>
-
-        <!-- Auto-Save Toggle -->
-        <div class="glass-panel p-2 rounded-xl shadow-lg pointer-events-auto">
-            <button id="btn-autosave" class="w-full py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-[9px] font-bold transition-colors uppercase tracking-wider flex items-center justify-center gap-1">
-                📸 Auto-Save: OFF
+        <!-- Camera Controls -->
+        <div class="glass-panel p-2 rounded-xl shadow-lg flex flex-col gap-2">
+            <button id="btn-flip" class="w-full bg-slate-700 hover:bg-slate-600 text-xs font-bold py-2 rounded text-white transition-colors">
+                🔄 FLIP CAM
             </button>
-        </div>
-
-<comment-tag id="1" text="Adds a 'Flip Camera' button beneath the record toggle." type="suggestion">        <!-- Video Record Toggle -->
-        <div class="glass-panel p-2 rounded-xl shadow-lg pointer-events-auto">
-            <button id="btn-record" class="w-full py-1.5 bg-red-900/80 hover:bg-red-700 text-gray-300 rounded text-[9px] font-bold transition-colors uppercase tracking-wider flex items-center justify-center gap-1">
+            <button id="btn-record" class="w-full bg-slate-700 hover:bg-slate-600 text-xs font-bold py-2 rounded text-white transition-colors">
                 🔴 RECORD: OFF
             </button>
-        </div>
-
-        <!-- Flip Camera Toggle -->
-        <div class="glass-panel p-2 rounded-xl shadow-lg pointer-events-auto">
-            <button id="btn-flipcam" class="w-full py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-[9px] font-bold transition-colors uppercase tracking-wider flex items-center justify-center gap-1">
-                🔄 FLIP CAMERA
+            <button id="btn-autosave" class="w-full bg-slate-700 hover:bg-slate-600 text-xs font-bold py-2 rounded text-white transition-colors">
+                📸 AUTO-SAVE: OFF
             </button>
-        </div></comment-tag>
-
-        <!-- Current State -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
-            <div class="text-[9px] text-gray-400 font-bold tracking-wider mb-0.5 uppercase">Status</div>
-            <div id="current-state" class="text-sm sm:text-base font-black text-blue-400 tracking-tight leading-tight">START</div>
         </div>
 
-        <!-- Active Joint Angle -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
-            <div id="angle-label" class="text-[9px] text-gray-400 font-bold tracking-wider mb-0.5 uppercase">Knee Angle</div>
+        <!-- Exercise Selection (2x2 Grid) -->
+        <div class="glass-panel p-2 rounded-xl shadow-lg">
+            <div class="text-[9px] text-slate-400 font-bold tracking-wider mb-1.5 uppercase text-center">Exercise</div>
+            <div class="grid grid-cols-2 gap-1">
+                <button id="btn-squat" class="bg-blue-600 text-white text-[10px] font-bold py-1.5 rounded">Squat</button>
+                <button id="btn-facepull" class="bg-slate-700 text-slate-300 text-[10px] font-bold py-1.5 rounded">Face Pull</button>
+                <button id="btn-hinge" class="bg-slate-700 text-slate-300 text-[10px] font-bold py-1.5 rounded">Hinge</button>
+                <button id="btn-latpull" class="bg-slate-700 text-slate-300 text-[10px] font-bold py-1.5 rounded">Lat Pull</button>
+            </div>
+        </div>
+
+        <!-- Target Hold Slider -->
+        <div class="glass-panel p-2 rounded-xl shadow-lg">
+            <div class="flex justify-between items-center mb-1">
+                <div class="text-[9px] text-slate-400 font-bold tracking-wider uppercase">Hold Target</div>
+                <div id="target-time-display" class="text-xs text-blue-400 font-bold">2.0s</div>
+            </div>
+            <input type="range" id="hold-slider" min="0" max="10" step="0.5" value="2" class="w-full h-1 bg-slate-600 rounded-lg appearance-none cursor-pointer">
+        </div>
+
+        <!-- Metrics Display -->
+        <div class="glass-panel p-2 rounded-xl shadow-lg">
+            <div class="text-[9px] text-slate-400 font-bold tracking-wider mb-0.5 uppercase">Status</div>
+            <div id="state-text" class="text-sm font-black text-blue-400 uppercase">START</div>
+        </div>
+
+        <div class="glass-panel p-2 rounded-xl shadow-lg relative">
+            <div id="angle-label" class="text-[9px] text-slate-400 font-bold tracking-wider mb-0.5 uppercase">Knee Angle</div>
             <div class="flex items-baseline gap-1">
-                <div id="angle-value" class="text-xl sm:text-2xl font-black metric-value">--</div>
-                <div class="text-[10px] text-gray-400">°</div>
-            </div>
-            <div class="w-full bg-gray-700 h-1 rounded-full mt-1.5 overflow-hidden">
-                <div id="angle-bar" class="bg-blue-500 h-full w-full transition-all duration-100"></div>
-            </div>
-            <div class="flex justify-between text-[7px] text-gray-500 mt-1 font-medium">
-                <span id="angle-min">90°</span>
-                <span id="angle-max">150°</span>
+                <div id="angle-text" class="text-2xl font-black metric-value">--</div>
+                <div class="text-xs text-slate-400">°</div>
             </div>
         </div>
 
-        <!-- Torso Angle -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
-            <div class="text-[9px] text-gray-400 font-bold tracking-wider mb-0.5 uppercase">Torso Angle</div>
+        <div class="glass-panel p-2 rounded-xl shadow-lg relative" id="torso-panel">
+            <div class="text-[9px] text-slate-400 font-bold tracking-wider mb-0.5 uppercase">Torso Angle</div>
             <div class="flex items-baseline gap-1">
-                <div id="torso-value" class="text-xl sm:text-2xl font-black metric-value">--</div>
-                <div class="text-[10px] text-gray-400">°</div>
-            </div>
-            <div class="flex justify-between text-[7px] text-gray-500 mt-1 font-medium">
-                <span>0° (Upright)</span>
+                <div id="torso-angle-text" class="text-2xl font-black metric-value">--</div>
+                <div class="text-xs text-slate-400">°</div>
             </div>
         </div>
 
-        <!-- Hold Time -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg pointer-events-auto">
-            <div class="text-[9px] text-gray-400 font-bold tracking-wider mb-0.5 uppercase">Hold Time</div>
+        <div class="glass-panel p-2 rounded-xl shadow-lg">
+            <div class="text-[9px] text-slate-400 font-bold tracking-wider mb-0.5 uppercase">Hold Time</div>
             <div class="flex items-baseline gap-1">
-                <div id="hold-value" class="text-xl sm:text-2xl font-black metric-value text-white">0.0</div>
-                <div class="text-[10px] text-gray-400">sec</div>
+                <div id="time-text" class="text-2xl font-black metric-value">0.0</div>
+                <div class="text-xs text-slate-400">sec</div>
             </div>
         </div>
 
-        <!-- Rep Counter -->
-        <div class="glass-panel p-2.5 rounded-xl shadow-lg border-emerald-500/30 pointer-events-auto">
+        <div class="glass-panel p-2 rounded-xl shadow-lg border-b-2 border-emerald-500">
             <div id="rep-label" class="text-[9px] text-emerald-400 font-bold tracking-wider mb-0.5 uppercase">Squat Reps</div>
-            <div id="rep-count" class="text-2xl sm:text-3xl font-black metric-value">0</div>
+            <div id="rep-count" class="text-3xl font-black metric-value text-white">0</div>
         </div>
+        
     </div>
 
     <script>
+        // ==========================================
+        // 1. PWA SERVICE WORKER (Bypass Cache Fix)
+        // ==========================================
+        if ('serviceWorker' in navigator) {
+            const swCode = `
+                self.addEventListener('install', (e) => self.skipWaiting());
+                self.addEventListener('activate', (e) => self.clients.claim());
+                self.addEventListener('fetch', (e) => {
+                    // Force network requests so you never get stuck on a broken cached version
+                    if (e.request.mode === 'navigate') { e.respondWith(fetch(e.request)); }
+                });
+            `;
+            const swBlob = new Blob([swCode], { type: 'application/javascript' });
+            navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+        }
+
+        // ==========================================
+        // 2. STATE & VARIABLES
+        // ==========================================
         const video = document.getElementById('video');
         const canvas = document.getElementById('output-canvas');
         const ctx = canvas.getContext('2d');
-        const startBtn = document.getElementById('start-btn');
-        const startOverlay = document.getElementById('start-overlay');
-        
-        let detector;
-        let isRunning = false;
-        let currentExercise = 'SQUAT'; 
-<comment-tag id="2" text="Adds a variable to track which camera is active." type="suggestion">        let targetHoldTime = 2.0;
-        let autoSaveEnabled = false;
-        let repSound;
-        let currentFacingMode = 'user';</comment-tag>
 
-        // Exercise thresholds
-        const THRESHOLDS = {
-            'SQUAT': { down: 90, up: 150, label: 'Knee Angle', activeJoints: ['hip', 'knee', 'ankle'] },
-            'FACEPULL': { down: 80, up: 150, label: 'Elbow Angle', activeJoints: ['shoulder', 'elbow', 'wrist'] },
-            'HINGE': { down: 100, up: 160, label: 'Hip Angle', activeJoints: ['shoulder', 'hip', 'knee'] },
-            'LATPULL': { down: 80, up: 150, label: 'Elbow Angle', activeJoints: ['shoulder', 'elbow', 'wrist'] }
+        let detector;
+        let isVideoPlaying = false;
+        let currentFacingMode = 'user'; // 'user' (front) or 'environment' (back)
+        let mediaStream = null;
+        let synth = null;
+
+        // Exercise Logic State
+        let currentExercise = 'SQUAT'; // SQUAT, FACEPULL, HINGE, LATPULL
+        let repCount = 0;
+        let squatState = 'UP'; 
+        let holdStartTime = 0;
+        let currentHoldDuration = 0;
+        let targetHoldTime = 2.0;
+        let hasChimedForRep = false;
+        let autoSaveEnabled = false;
+
+        // Recording State
+        let isRecording = false;
+        let mediaRecorder = null;
+        let recordedChunks = [];
+
+        // Angles
+        let ANGLE_DOWN = 90;
+        let ANGLE_UP = 150;
+
+        // UI Elements
+        const ui = {
+            startScreen: document.getElementById('start-screen'),
+            btnStart: document.getElementById('btn-start'),
+            loadingText: document.getElementById('loading-text'),
+            errorText: document.getElementById('error-text'),
+            uiContainer: document.getElementById('ui-container'),
+            stateText: document.getElementById('state-text'),
+            angleText: document.getElementById('angle-text'),
+            angleLabel: document.getElementById('angle-label'),
+            torsoText: document.getElementById('torso-angle-text'),
+            torsoPanel: document.getElementById('torso-panel'),
+            timeText: document.getElementById('time-text'),
+            repCount: document.getElementById('rep-count'),
+            repLabel: document.getElementById('rep-label'),
+            holdSlider: document.getElementById('hold-slider'),
+            targetTimeDisplay: document.getElementById('target-time-display'),
+            btnAutoSave: document.getElementById('btn-autosave'),
+            btnRecord: document.getElementById('btn-record'),
+            btnFlip: document.getElementById('btn-flip'),
+            flash: document.getElementById('flash'),
+            thumbnail: document.getElementById('thumbnail'),
+            exBtns: {
+                'SQUAT': document.getElementById('btn-squat'),
+                'FACEPULL': document.getElementById('btn-facepull'),
+                'HINGE': document.getElementById('btn-hinge'),
+                'LATPULL': document.getElementById('btn-latpull')
+            }
         };
 
-        // State Machine
-        let state = 'STANDING'; // STANDING, DROPPING, HOLDING, RISING
-        let reps = 0;
-        let holdStartTime = 0;
-        let currentHoldTime = 0;
-        let hasChimedForCurrentRep = false;
-        let currentActiveAngle = 180;
-        let currentTorsoAngle = 0;
+        // ==========================================
+        // 3. INITIALIZATION (Audio & Camera)
+        // ==========================================
+        function initAudio() {
+            try {
+                if (typeof Tone !== 'undefined') {
+                    synth = new Tone.Synth().toDestination();
+                    Tone.start(); // Unlock audio context on user click
+                }
+            } catch (e) {
+                console.warn("Audio disabled:", e);
+            }
+        }
 
-        // UI Setup
-        const holdSlider = document.getElementById('hold-slider');
-        const holdDisplay = document.getElementById('hold-display');
-        holdSlider.addEventListener('input', (e) => {
-            targetHoldTime = parseFloat(e.target.value);
-            holdDisplay.innerText = targetHoldTime.toFixed(1) + 's';
-        });
+        async function setupCamera() {
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            }
 
-        // Auto Save Setup
-        const autoSaveBtn = document.getElementById('btn-autosave');
-        autoSaveBtn.addEventListener('click', () => {
-            autoSaveEnabled = !autoSaveEnabled;
-            if (autoSaveEnabled) {
-                autoSaveBtn.classList.replace('bg-gray-700', 'bg-emerald-600');
-                autoSaveBtn.classList.replace('hover:bg-gray-600', 'hover:bg-emerald-500');
-                autoSaveBtn.classList.replace('text-gray-300', 'text-white');
-                autoSaveBtn.innerHTML = '📸 AUTO-SAVE: ON';
-            } else {
-                autoSaveBtn.classList.replace('bg-emerald-600', 'bg-gray-700');
-                autoSaveBtn.classList.replace('hover:bg-emerald-500', 'hover:bg-gray-600');
-                autoSaveBtn.classList.replace('text-white', 'text-gray-300');
-                autoSaveBtn.innerHTML = '📸 AUTO-SAVE: OFF';
+            const constraints = {
+                video: {
+                    facingMode: currentFacingMode,
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
+                },
+                audio: false
+            };
+
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = mediaStream;
+                
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        video.play();
+                        // Mirror canvas ONLY if using front camera
+                        if (currentFacingMode === 'user') {
+                            canvas.classList.add('mirrored');
+                        } else {
+                            canvas.classList.remove('mirrored');
+                        }
+                        
+                        canvas.width = video.videoWidth;
+                        canvas.height = video.videoHeight;
+                        resolve(video);
+                    };
+                });
+            } catch (error) {
+                throw new Error("Camera blocked or not found. Check browser permissions.");
+            }
+        }
+
+        async function loadModel() {
+            await tf.ready();
+            const detectorConfig = { modelType: poseDetection.movenet.modelType.LIGHTNING };
+            detector = await poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, detectorConfig);
+        }
+
+        ui.btnStart.addEventListener('click', async () => {
+            initAudio();
+            ui.btnStart.classList.add('hidden');
+            ui.loadingText.classList.remove('hidden');
+            ui.loadingText.classList.add('flex');
+            ui.errorText.classList.add('hidden');
+
+            try {
+                await loadModel();
+                ui.loadingText.querySelector('span').innerText = "STARTING CAMERA...";
+                await setupCamera();
+                
+                ui.startScreen.classList.add('hidden');
+                ui.uiContainer.classList.remove('hidden');
+                isVideoPlaying = true;
+                detectPose();
+            } catch (error) {
+                ui.loadingText.classList.add('hidden');
+                ui.loadingText.classList.remove('flex');
+                ui.btnStart.classList.remove('hidden');
+                ui.errorText.innerText = error.message;
+                ui.errorText.classList.remove('hidden');
             }
         });
 
-        // Video Recording Setup
-        const recordBtn = document.getElementById('btn-record');
-        let mediaRecorder;
-        let recordedChunks = [];
-        let isRecording = false;
+        // ==========================================
+        // 4. CONTROLS (Buttons & Sliders)
+        // ==========================================
+        ui.holdSlider.addEventListener('input', (e) => {
+            targetHoldTime = parseFloat(e.target.value);
+            ui.targetTimeDisplay.innerText = targetHoldTime.toFixed(1) + 's';
+        });
 
-        recordBtn.addEventListener('click', () => {
+        ui.btnFlip.addEventListener('click', async () => {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            isVideoPlaying = false; // pause tracking
+            await setupCamera();
+            isVideoPlaying = true; // resume tracking
+            detectPose();
+        });
+
+        ui.btnAutoSave.addEventListener('click', () => {
+            autoSaveEnabled = !autoSaveEnabled;
+            if (autoSaveEnabled) {
+                ui.btnAutoSave.classList.replace('bg-slate-700', 'bg-emerald-600');
+                ui.btnAutoSave.classList.replace('hover:bg-slate-600', 'hover:bg-emerald-500');
+                ui.btnAutoSave.innerText = '📸 AUTO-SAVE: ON';
+            } else {
+                ui.btnAutoSave.classList.replace('bg-emerald-600', 'bg-slate-700');
+                ui.btnAutoSave.classList.replace('hover:bg-emerald-500', 'hover:bg-slate-600');
+                ui.btnAutoSave.innerText = '📸 AUTO-SAVE: OFF';
+            }
+        });
+
+        ui.btnRecord.addEventListener('click', () => {
             if (!isRecording) {
-                // Safety check: Does this browser even support screen recording?
-                if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
-                    alert("Video recording is not supported on this browser (Try using Chrome).");
-                    return;
-                }
-                
                 try {
-                    const stream = canvas.captureStream(30); 
-                    
-                    // Fallback to find a video format your specific phone actually supports (like mp4 for iPhones)
-                    let mimeType = '';
-                    const types = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
-                    for (let t of types) {
-                        if (MediaRecorder.isTypeSupported(t)) {
-                            mimeType = t;
-                            break;
-                        }
-                    }
-                    
-                    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+                    const stream = canvas.captureStream(30);
+                    mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
                     
                     mediaRecorder.ondataavailable = (e) => {
                         if (e.data.size > 0) recordedChunks.push(e.data);
                     };
                     
                     mediaRecorder.onstop = () => {
-                        const blob = new Blob(recordedChunks, { type: mimeType || 'video/mp4' });
+                        const blob = new Blob(recordedChunks, { type: 'video/webm' });
                         recordedChunks = [];
-                        const videoUrl = URL.createObjectURL(blob);
-                        
-                        const link = document.createElement('a');
-                        link.href = videoUrl;
-                        link.download = `${currentExercise.toLowerCase()}_video_${Date.now()}.${mimeType.includes('webm') ? 'webm' : 'mp4'}`;
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                        URL.revokeObjectURL(videoUrl);
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `AIGym_Video_${new Date().getTime()}.webm`;
+                        a.click();
+                        URL.revokeObjectURL(url);
                     };
                     
                     mediaRecorder.start();
                     isRecording = true;
-                    
-                    recordBtn.classList.replace('bg-red-900/80', 'bg-red-600');
-                    recordBtn.classList.replace('hover:bg-red-700', 'hover:bg-red-500');
-                    recordBtn.classList.replace('text-gray-300', 'text-white');
-                    recordBtn.classList.add('animate-pulse');
-                    recordBtn.innerHTML = '⏹ STOP RECORDING';
-                } catch (err) {
-                    alert("Recording failed to start: " + err.message);
+                    ui.btnRecord.classList.replace('bg-slate-700', 'bg-red-600');
+                    ui.btnRecord.classList.replace('hover:bg-slate-600', 'hover:bg-red-500');
+                    ui.btnRecord.innerText = '⏹ STOP RECORDING';
+                } catch (e) {
+                    alert("Your browser does not support Canvas Video Recording.");
                 }
             } else {
                 mediaRecorder.stop();
                 isRecording = false;
+                ui.btnRecord.classList.replace('bg-red-600', 'bg-slate-700');
+                ui.btnRecord.classList.replace('hover:bg-red-500', 'hover:bg-slate-600');
+                ui.btnRecord.innerText = '🔴 RECORD: OFF';
+            }
+        });
+
+        Object.keys(ui.exBtns).forEach(ex => {
+            ui.exBtns[ex].addEventListener('click', () => {
+                // Reset UI
+                Object.values(ui.exBtns).forEach(btn => {
+                    btn.classList.remove('bg-blue-600', 'text-white');
+                    btn.classList.add('bg-slate-700', 'text-slate-300');
+                });
+                // Highlight active
+                ui.exBtns[ex].classList.remove('bg-slate-700', 'text-slate-300');
+                ui.exBtns[ex].classList.add('bg-blue-600', 'text-white');
                 
-                recordBtn.classList.replace('bg-red-600', 'bg-red-900/80');
-                recordBtn.classList.replace('hover:bg-red-500', 'hover:bg-red-700');
-                recordBtn.classList.replace('text-white', 'text-gray-300');
-                recordBtn.classList.remove('animate-pulse');
-                recordBtn.innerHTML = '🔴 RECORD: OFF';
-            }
-        });
-
-<comment-tag id="3" text="Adds logic to seamlessly restart the camera feed with the other lens." type="suggestion">            }
-        });
-
-        // Camera Flip Setup
-        const flipBtn = document.getElementById('btn-flipcam');
-        flipBtn.addEventListener('click', async () => {
-            if (!isRunning) return; 
-            
-            flipBtn.disabled = true;
-            flipBtn.innerHTML = '🔄 SWAPPING...';
-            
-            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
-            
-            try {
-                await setupCamera();
-            } catch (err) {
-                console.error("Failed to flip camera:", err);
-                currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user'; 
-            }
-            
-            flipBtn.innerHTML = '🔄 FLIP CAMERA';
-            flipBtn.disabled = false;
-        });
-
-        // Exercise Toggle Logic</comment-tag>
-        const exBtns = {
-            'SQUAT': document.getElementById('btn-squat'),
-            'FACEPULL': document.getElementById('btn-facepull'),
-            'HINGE': document.getElementById('btn-hinge'),
-            'LATPULL': document.getElementById('btn-latpull')
-        };
-
-        function setExercise(ex) {
-            currentExercise = ex;
-            for (const key in exBtns) {
-                exBtns[key].classList.replace('bg-blue-600', 'bg-gray-700');
-                exBtns[key].classList.replace('text-white', 'text-gray-300');
-            }
-            exBtns[ex].classList.replace('bg-gray-700', 'bg-blue-600');
-            exBtns[ex].classList.replace('text-gray-300', 'text-white');
-            
-            document.getElementById('rep-label').innerText = `${ex} REPS`;
-            document.getElementById('angle-label').innerText = THRESHOLDS[ex].label;
-            document.getElementById('angle-min').innerText = `${THRESHOLDS[ex].down}°`;
-            document.getElementById('angle-max').innerText = `${THRESHOLDS[ex].up}°`;
-        }
-
-        Object.keys(exBtns).forEach(key => {
-            exBtns[key].addEventListener('click', () => setExercise(key));
-        });
-
-        function initAudio() {
-            try {
-                if (typeof Tone !== 'undefined') {
-                    repSound = new Tone.Synth().toDestination();
-                    Tone.start();
-                } else {
-                    console.warn("Audio library not loaded. Sound disabled.");
+                currentExercise = ex;
+                repCount = 0;
+                ui.repCount.innerText = "0";
+                
+                if (ex === 'SQUAT') {
+                    ANGLE_DOWN = 90; ANGLE_UP = 150;
+                    ui.repLabel.innerText = 'SQUAT REPS';
+                    ui.angleLabel.innerText = 'KNEE ANGLE';
+                    ui.torsoPanel.classList.remove('hidden');
+                } else if (ex === 'HINGE') {
+                    ANGLE_DOWN = 100; ANGLE_UP = 160;
+                    ui.repLabel.innerText = 'HINGE REPS';
+                    ui.angleLabel.innerText = 'HIP ANGLE';
+                    ui.torsoPanel.classList.remove('hidden');
+                } else if (ex === 'LATPULL') {
+                    ANGLE_DOWN = 80; ANGLE_UP = 140;
+                    ui.repLabel.innerText = 'LATPULL REPS';
+                    ui.angleLabel.innerText = 'ELBOW ANGLE';
+                    ui.torsoPanel.classList.add('hidden');
+                } else if (ex === 'FACEPULL') {
+                    ANGLE_DOWN = 70; ANGLE_UP = 130;
+                    ui.repLabel.innerText = 'FACEPULL REPS';
+                    ui.angleLabel.innerText = 'ELBOW ANGLE';
+                    ui.torsoPanel.classList.add('hidden');
                 }
-            } catch (err) {
-                console.warn("Could not initialize audio:", err);
-            }
-        }
-
-<comment-tag id="4" text="Updates setupCamera to switch dynamically and apply mirroring only for the selfie cam." type="suggestion">        async function setupCamera() {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                throw new Error("Camera API is blocked by this website (Iframe Security).");
-            }
-            
-            if (video.srcObject) {
-                video.srcObject.getTracks().forEach(track => track.stop());
-            }
-            
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: currentFacingMode }
             });
-            video.srcObject = stream;
-            
-            if (currentFacingMode === 'user') {
-                canvas.style.transform = 'scaleX(-1)';
-            } else {
-                canvas.style.transform = 'scaleX(1)';
-            }
-            
-            return new Promise((resolve) => {
-                video.onloadedmetadata = () => {
-                    canvas.width = video.videoWidth;
-                    canvas.height = video.videoHeight;
-                    resolve(video);
-                };
-            });
-        }</comment-tag>
+        });
 
-        async function initPoseDetection() {
-            await tf.setBackend('webgl');
-            const model = poseDetection.SupportedModels.MoveNet;
-            const config = { type: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING };
-            detector = await poseDetection.createDetector(model, config);
-        }
-
-        function calculateAngle(a, b, c) {
-            const radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+        // ==========================================
+        // 5. MATH & LOGIC
+        // ==========================================
+        function calculateAngle(A, B, C) {
+            const radians = Math.atan2(C.y - B.y, C.x - B.x) - Math.atan2(A.y - B.y, A.x - B.x);
             let angle = Math.abs(radians * 180.0 / Math.PI);
             if (angle > 180.0) angle = 360 - angle;
-            return angle;
+            return Math.round(angle);
         }
 
-        function calculateTorsoAngle(shoulder, hip) {
-            const dx = hip.x - shoulder.x;
-            const dy = hip.y - shoulder.y;
-            const radians = Math.atan2(dy, dx);
-            let angle = Math.abs(radians * 180.0 / Math.PI);
-            if (angle > 90) angle = 180 - angle;
-            return 90 - angle; 
+        function calculateVerticalAngle(A, B) {
+            const dx = B.x - A.x;
+            const dy = B.y - A.y;
+            let angle = Math.abs(Math.atan2(dx, dy) * 180.0 / Math.PI);
+            return Math.round(angle);
         }
 
-        function getJointCoordinates(keypoints, jointName) {
-            const left = keypoints.find(k => k.name === 'left_' + jointName);
-            const right = keypoints.find(k => k.name === 'right_' + jointName);
-            return (left.score > right.score) ? left : right; 
+        function playChime() {
+            if (synth) synth.triggerAttackRelease("C5", "8n");
         }
+
+        function triggerSnapshot(angleStr, timeStr) {
+            ui.flash.classList.remove('hidden');
+            ui.flash.style.opacity = '1';
+            
+            setTimeout(() => {
+                ui.flash.style.opacity = '0';
+                setTimeout(() => ui.flash.classList.add('hidden'), 100);
+            }, 50);
+
+            const snapCanvas = document.createElement('canvas');
+            snapCanvas.width = canvas.width;
+            snapCanvas.height = canvas.height;
+            const sCtx = snapCanvas.getContext('2d');
+
+            if (currentFacingMode === 'user') {
+                sCtx.translate(snapCanvas.width, 0);
+                sCtx.scale(-1, 1);
+            }
+            sCtx.drawImage(canvas, 0, 0);
+            
+            sCtx.setTransform(1, 0, 0, 1, 0, 0); // Reset transform for text overlay
+
+            sCtx.fillStyle = 'rgba(0,0,0,0.7)';
+            sCtx.fillRect(20, 20, 350, 140);
+            sCtx.fillStyle = 'white';
+            sCtx.font = 'bold 30px Inter, sans-serif';
+            sCtx.fillText(`${currentExercise} Form Snapshot`, 40, 60);
+            sCtx.fillStyle = '#3b82f6';
+            sCtx.fillText(`Angle: ${angleStr}°`, 40, 100);
+            sCtx.fillStyle = '#10b981';
+            sCtx.fillText(`Hold Time: ${timeStr}s`, 40, 140);
+
+            const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.85);
+            ui.thumbnail.src = dataUrl;
+            ui.thumbnail.classList.remove('hidden');
+
+            const a = document.createElement('a');
+            a.href = dataUrl;
+            a.download = `AIGym_${currentExercise}_${new Date().getTime()}.jpg`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            setTimeout(() => { ui.thumbnail.classList.add('hidden'); }, 4000);
+        }
+
+        function analyzeForm(keypoints) {
+            const kps = {};
+            keypoints.forEach(kp => { if (kp.score > 0.4) kps[kp.name] = kp; });
+
+            let primaryAngle = null;
+            let torsoAngle = null;
+
+            if (currentExercise === 'SQUAT') {
+                if (kps['left_shoulder'] && kps['left_hip']) torsoAngle = calculateVerticalAngle(kps['left_shoulder'], kps['left_hip']);
+                if (kps['left_hip'] && kps['left_knee'] && kps['left_ankle']) primaryAngle = calculateAngle(kps['left_hip'], kps['left_knee'], kps['left_ankle']);
+                else if (kps['right_hip'] && kps['right_knee'] && kps['right_ankle']) primaryAngle = calculateAngle(kps['right_hip'], kps['right_knee'], kps['right_ankle']);
+            } else if (currentExercise === 'HINGE') {
+                if (kps['left_shoulder'] && kps['left_hip']) torsoAngle = calculateVerticalAngle(kps['left_shoulder'], kps['left_hip']);
+                if (kps['left_shoulder'] && kps['left_hip'] && kps['left_knee']) primaryAngle = calculateAngle(kps['left_shoulder'], kps['left_hip'], kps['left_knee']);
+                else if (kps['right_shoulder'] && kps['right_hip'] && kps['right_knee']) primaryAngle = calculateAngle(kps['right_shoulder'], kps['right_hip'], kps['right_knee']);
+            } else if (currentExercise === 'LATPULL' || currentExercise === 'FACEPULL') {
+                if (kps['left_shoulder'] && kps['left_elbow'] && kps['left_wrist']) primaryAngle = calculateAngle(kps['left_shoulder'], kps['left_elbow'], kps['left_wrist']);
+                else if (kps['right_shoulder'] && kps['right_elbow'] && kps['right_wrist']) primaryAngle = calculateAngle(kps['right_shoulder'], kps['right_elbow'], kps['right_wrist']);
+            }
+
+            if (torsoAngle !== null) {
+                ui.torsoText.innerText = torsoAngle;
+                ui.torsoText.className = `text-2xl font-black metric-value ${torsoAngle > 60 ? 'text-amber-400' : 'text-white'}`;
+            } else {
+                ui.torsoText.innerText = '--';
+                ui.torsoText.className = 'text-2xl font-black metric-value text-slate-500';
+            }
+
+            if (primaryAngle !== null) {
+                ui.angleText.innerText = primaryAngle;
+
+                if (primaryAngle > ANGLE_UP) {
+                    if (squatState === 'DOWN') {
+                        repCount++;
+                        ui.repCount.innerText = repCount;
+                        squatState = 'UP';
+                    }
+                    ui.stateText.innerText = 'START';
+                    ui.stateText.className = 'text-sm font-black uppercase text-blue-400';
+                    currentHoldDuration = 0;
+                    holdStartTime = 0;
+                    hasChimedForRep = false;
+                    ui.timeText.innerText = "0.0";
+                    ui.timeText.className = 'text-2xl font-black metric-value text-white';
+                } else if (primaryAngle < ANGLE_DOWN) {
+                    ui.stateText.innerText = 'HOLD!';
+                    ui.stateText.className = 'text-sm font-black uppercase text-emerald-400';
+                    squatState = 'DOWN';
+
+                    if (holdStartTime === 0) holdStartTime = Date.now();
+                    currentHoldDuration = (Date.now() - holdStartTime) / 1000;
+                    ui.timeText.innerText = currentHoldDuration.toFixed(1);
+                    
+                    if (currentHoldDuration >= targetHoldTime) {
+                        ui.timeText.className = 'text-2xl font-black metric-value text-emerald-400';
+                        if (!hasChimedForRep) {
+                            playChime();
+                            hasChimedForRep = true;
+                            if (autoSaveEnabled) triggerSnapshot(primaryAngle, currentHoldDuration.toFixed(1));
+                        }
+                    } else {
+                        ui.timeText.className = 'text-2xl font-black metric-value text-amber-400';
+                    }
+                } else {
+                    ui.stateText.innerText = 'MOVING...';
+                    ui.stateText.className = 'text-sm font-black uppercase text-amber-400';
+                }
+            } else {
+                ui.angleText.innerText = "--";
+            }
+        }
+
+        // ==========================================
+        // 6. DRAWING & ANIMATION LOOP
+        // ==========================================
+        const connections = [
+            ['nose', 'left_eye'], ['nose', 'right_eye'], ['left_eye', 'left_ear'], ['right_eye', 'right_ear'],
+            ['left_shoulder', 'right_shoulder'], ['left_shoulder', 'left_elbow'], ['right_shoulder', 'right_elbow'],
+            ['left_elbow', 'left_wrist'], ['right_elbow', 'right_wrist'], ['left_shoulder', 'left_hip'],
+            ['right_shoulder', 'right_hip'], ['left_hip', 'right_hip'], ['left_hip', 'left_knee'],
+            ['right_hip', 'right_knee'], ['left_knee', 'left_ankle'], ['right_knee', 'right_ankle']
+        ];
 
         function drawSkeleton(keypoints) {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-            const connections = [
-                ['left_shoulder', 'right_shoulder'],
-                ['left_shoulder', 'left_elbow'], ['right_shoulder', 'right_elbow'],
-                ['left_elbow', 'left_wrist'], ['right_elbow', 'right_wrist'],
-                ['left_shoulder', 'left_hip'], ['right_shoulder', 'right_hip'],
-                ['left_hip', 'right_hip'],
-                ['left_hip', 'left_knee'], ['right_hip', 'right_knee'],
-                ['left_knee', 'left_ankle'], ['right_knee', 'right_ankle']
-            ];
+            const kpDict = {};
+            keypoints.forEach(kp => { if (kp.score > 0.4) kpDict[kp.name] = kp; });
 
             ctx.lineWidth = 4;
-            ctx.strokeStyle = '#3b82f6'; 
-
+            ctx.strokeStyle = '#3b82f6';
             connections.forEach(([p1, p2]) => {
-                const kp1 = keypoints.find(k => k.name === p1);
-                const kp2 = keypoints.find(k => k.name === p2);
-                if (kp1 && kp2 && kp1.score > 0.3 && kp2.score > 0.3) {
+                if (kpDict[p1] && kpDict[p2]) {
                     ctx.beginPath();
-                    ctx.moveTo(kp1.x, kp1.y);
-                    ctx.lineTo(kp2.x, kp2.y);
+                    ctx.moveTo(kpDict[p1].x, kpDict[p1].y);
+                    ctx.lineTo(kpDict[p2].x, kpDict[p2].y);
                     ctx.stroke();
                 }
             });
 
-            keypoints.forEach(kp => {
-                if (kp.score > 0.3) {
-                    ctx.beginPath();
-                    ctx.arc(kp.x, kp.y, 6, 0, 2 * Math.PI);
-                    ctx.fillStyle = '#10b981';
-                    ctx.fill();
-                }
+            ctx.fillStyle = '#10b981';
+            Object.values(kpDict).forEach(kp => {
+                ctx.beginPath();
+                ctx.arc(kp.x, kp.y, 6, 0, 2 * Math.PI);
+                ctx.fill();
             });
         }
 
-        function saveSnapshot() {
-            // Flash screen
-            const flash = document.getElementById('flash-effect');
-            flash.classList.remove('hidden');
-            flash.classList.replace('opacity-0', 'opacity-100');
-            setTimeout(() => {
-                flash.classList.replace('opacity-100', 'opacity-0');
-                setTimeout(() => flash.classList.add('hidden'), 150);
-            }, 50);
-
-            // Create hidden canvas for image creation
-            const snapCanvas = document.createElement('canvas');
-            snapCanvas.width = canvas.width;
-            snapCanvas.height = canvas.height;
-            const snapCtx = snapCanvas.getContext('2d');
-            
-            // Mirror drawing for snapshot so it matches what user sees
-            if (currentFacingMode === 'user') {
-                snapCtx.translate(snapCanvas.width, 0);
-                snapCtx.scale(-1, 1);
-            }
-            
-            snapCtx.drawImage(canvas, 0, 0);
-            
-            // Reset transform to draw text normally
-            snapCtx.setTransform(1, 0, 0, 1, 0, 0);
-            
-            snapCtx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-            snapCtx.roundRect(20, 20, 320, 150, 15);
-            snapCtx.fill();
-
-            snapCtx.fillStyle = 'white';
-            snapCtx.font = 'bold 30px Arial';
-            snapCtx.fillText(`${currentExercise} Form Snapshot`, 40, 60);
-            
-            snapCtx.fillStyle = '#60a5fa';
-            snapCtx.font = 'bold 45px Arial';
-            snapCtx.fillText(`Angle: ${Math.round(currentActiveAngle)}°`, 40, 115);
-            
-            snapCtx.fillStyle = '#34d399';
-            snapCtx.font = 'bold 24px Arial';
-            snapCtx.fillText(`Hold: ${currentHoldTime.toFixed(1)}s`, 40, 150);
-
-            const dataURL = snapCanvas.toDataURL('image/png');
-            
-            // Show Thumbnail
-            const thumbLink = document.getElementById('snapshot-link');
-            document.getElementById('snapshot-thumb').src = dataURL;
-            thumbLink.href = dataURL;
-            thumbLink.classList.remove('hidden');
-            
-            // Hide thumbnail after 4 seconds
-            setTimeout(() => thumbLink.classList.add('hidden'), 4000);
-
-            // Attempt background download
-            const link = document.createElement('a');
-            link.href = dataURL;
-            link.download = `form_snapshot_${Date.now()}.png`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        }
-
-        function analyzeForm(keypoints) {
-            const reqJoints = THRESHOLDS[currentExercise].activeJoints;
-            const j1 = getJointCoordinates(keypoints, reqJoints[0]);
-            const j2 = getJointCoordinates(keypoints, reqJoints[1]);
-            const j3 = getJointCoordinates(keypoints, reqJoints[2]);
-
-            // Calculate Torso
-            const shoulder = getJointCoordinates(keypoints, 'shoulder');
-            const hip = getJointCoordinates(keypoints, 'hip');
-
-            if (j1.score > 0.4 && j2.score > 0.4 && j3.score > 0.4) {
-                currentActiveAngle = calculateAngle(j1, j2, j3);
-                currentTorsoAngle = calculateTorsoAngle(shoulder, hip);
-
-                document.getElementById('angle-value').innerText = Math.round(currentActiveAngle);
-                document.getElementById('torso-value').innerText = Math.round(currentTorsoAngle);
-                
-                let percent = Math.min(Math.max((currentActiveAngle - 70) / 110 * 100, 0), 100);
-                document.getElementById('angle-bar').style.width = `${percent}%`;
-
-                const angleDown = THRESHOLDS[currentExercise].down;
-                const angleUp = THRESHOLDS[currentExercise].up;
-
-                if (currentActiveAngle > angleUp) {
-                    state = 'STANDING';
-                    document.getElementById('current-state').innerText = 'START';
-                    document.getElementById('current-state').className = "text-sm sm:text-base font-black text-blue-400 tracking-tight leading-tight";
-                    holdStartTime = 0;
-                    currentHoldTime = 0;
-                    hasChimedForCurrentRep = false;
-                    document.getElementById('hold-value').innerText = '0.0';
-                    document.getElementById('hold-value').classList.replace('text-emerald-400', 'text-white');
-                } 
-                else if (currentActiveAngle < angleDown) {
-                    if (state !== 'HOLDING') {
-                        state = 'HOLDING';
-                        holdStartTime = Date.now();
-                        document.getElementById('current-state').innerText = 'HOLD POSITION';
-                        document.getElementById('current-state').className = "text-sm sm:text-base font-black text-amber-500 tracking-tight leading-tight";
-                    }
-
-                    if (state === 'HOLDING') {
-                        currentHoldTime = (Date.now() - holdStartTime) / 1000;
-                        document.getElementById('hold-value').innerText = currentHoldTime.toFixed(1);
-                        
-                        if (currentHoldTime >= targetHoldTime && !hasChimedForCurrentRep) {
-                            if(repSound) repSound.triggerAttackRelease("C5", "8n");
-                            document.getElementById('current-state').innerText = 'GOOD! UP!';
-                            document.getElementById('current-state').className = "text-sm sm:text-base font-black text-emerald-500 tracking-tight leading-tight";
-                            document.getElementById('hold-value').classList.replace('text-white', 'text-emerald-400');
-                            hasChimedForCurrentRep = true;
-                            reps++;
-                            document.getElementById('rep-count').innerText = reps;
-                            
-                            if (autoSaveEnabled) {
-                                saveSnapshot();
-                            }
-                        }
-                    }
-                } else if (state === 'STANDING' && currentActiveAngle < angleUp - 10) {
-                    state = 'DROPPING';
-                    document.getElementById('current-state').innerText = 'GOING DOWN';
-                    document.getElementById('current-state').className = "text-sm sm:text-base font-black text-white tracking-tight leading-tight";
-                }
-            }
-        }
-
-        async function runTracker() {
-            if (!isRunning) return;
+        async function detectPose() {
+            if (!isVideoPlaying) return;
             const poses = await detector.estimatePoses(video);
             if (poses.length > 0) {
                 drawSkeleton(poses[0].keypoints);
                 analyzeForm(poses[0].keypoints);
+            } else {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             }
-            requestAnimationFrame(runTracker);
+            requestAnimationFrame(detectPose);
         }
-
-        startBtn.addEventListener('click', async () => {
-            const msgEl = document.getElementById('setup-message');
-            try {
-                startBtn.innerText = "Requesting Camera...";
-                msgEl.innerText = "Waiting for Camera Permission... (Click 'Allow')";
-                msgEl.className = "text-blue-400 font-bold mb-8 text-center max-w-sm";
-                
-                initAudio();
-                await setupCamera();
-                
-                startBtn.innerText = "Loading AI...";
-                msgEl.innerText = "Downloading AI Model. This may take a few seconds...";
-                
-                await initPoseDetection();
-                
-                startOverlay.style.display = 'none';
-                video.play();
-                isRunning = true;
-                runTracker();
-            } catch (err) {
-                console.error(err);
-                startBtn.innerText = "Try Again";
-                startBtn.classList.replace('bg-blue-600', 'bg-red-600');
-                startBtn.classList.replace('hover:bg-blue-500', 'hover:bg-red-500');
-                
-                msgEl.innerHTML = `<strong>Camera Error:</strong> ${err.message}<br><br><em>Note: If you pasted this into Google Sites, Google blocks camera access. You must host this on GitHub Pages instead.</em>`;
-                msgEl.className = "text-red-400 mb-8 text-center max-w-sm text-sm";
-            }
-        });
-
     </script>
 </body>
 </html>
